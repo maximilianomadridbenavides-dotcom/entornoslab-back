@@ -8,12 +8,14 @@ internal static class FrontendEndpoints
 {
     private const int MaxResults = 100;
 
-    internal static void MapFrontendEndpoints(this WebApplication app, bool localTokens, Guid? tenant)
+    internal static void MapFrontendEndpoints(this WebApplication app, bool localTokens, Guid? tenant, bool useSupabase)
     {
         var api = app.MapGroup("/api/v1").RequireAuthorization();
         api.AddEndpointFilter(async (context, next) =>
         {
-            var subject = GetLocalSubject(context.HttpContext.User, localTokens, tenant);
+            var session = context.HttpContext.Features.Get<SupabaseSession>();
+            var subject = session is not null ? $"supabase:{session.UserId:D}" :
+                GetLocalSubject(context.HttpContext.User, localTokens, tenant);
             if (subject is null)
                 return TypedResults.Forbid();
 
@@ -23,6 +25,10 @@ internal static class FrontendEndpoints
             if (user is null)
                 return TypedResults.Forbid();
 
+            if (session is not null && user.ContrasenaCambiadaEn is DateTime updated &&
+                session.AuthenticatedAt <= new DateTimeOffset(updated).ToUnixTimeSeconds())
+                return TypedResults.Problem(statusCode: 401, title: "Vuelve a iniciar sesión.");
+
             context.HttpContext.Features.Set(user);
             context.HttpContext.Response.Headers.CacheControl = "no-store";
             return await next(context);
@@ -31,14 +37,29 @@ internal static class FrontendEndpoints
         api.MapGet("/me", (HttpContext context) =>
         {
             var user = Actor(context);
-            return TypedResults.Ok(new IdentityView(user.Id, user.Nombre, user.Rol));
+            return TypedResults.Ok(new IdentityView(user.Id, user.Nombre, user.Rol, user.RequiereCambioContrasena));
         }).WithName("miIdentidad").Produces(401).Produces(403);
 
-        api.MapGet("/mis-cursos", StudentCourses).WithName("misCursos").Produces(401).Produces(403);
-        api.MapGet("/ofertas", TeacherOffers).WithName("ofertasListar").Produces(401).Produces(403);
-        api.MapGet("/laboratorios/{laboratorioId:guid}", LabStatus).WithName("laboratorioConsultar")
+        if (useSupabase)
+            api.MapPost("/acceso/primer-acceso/contrasena", ChangeInitialPassword)
+                .WithName("cambiarContrasenaInicial").RequireRateLimiting("primer-acceso")
+                .ProducesProblem(400).Produces(401).Produces(403).ProducesProblem(409)
+                .Produces(429).ProducesProblem(503);
+
+        var business = api.MapGroup("");
+        business.AddEndpointFilter(async (context, next) =>
+        {
+            if (Actor(context.HttpContext).RequiereCambioContrasena)
+                return TypedResults.Problem(statusCode: 403, title: "Cambia la contraseña temporal.",
+                    extensions: new Dictionary<string, object?> { ["codigo"] = "contrasena_temporal_pendiente" });
+
+            return await next(context);
+        });
+        business.MapGet("/mis-cursos", StudentCourses).WithName("misCursos").Produces(401).Produces(403);
+        business.MapGet("/ofertas", TeacherOffers).WithName("ofertasListar").Produces(401).Produces(403);
+        business.MapGet("/laboratorios/{laboratorioId:guid}", LabStatus).WithName("laboratorioConsultar")
             .Produces(401).Produces(403);
-        api.MapGet("/solicitudes/{solicitudId:guid}", RequestStatus).WithName("solicitudConsultar")
+        business.MapGet("/solicitudes/{solicitudId:guid}", RequestStatus).WithName("solicitudConsultar")
             .Produces(401).Produces(403);
     }
 
@@ -57,6 +78,50 @@ internal static class FrontendEndpoints
     }
 
     private static Usuario Actor(HttpContext context) => context.Features.Get<Usuario>()!;
+
+    private static async Task<Results<NoContent, ForbidHttpResult, ProblemHttpResult>> ChangeInitialPassword(
+        ChangePasswordBody body, HttpContext context, EntornosDbContext db, SupabaseAuth auth, CancellationToken ct)
+    {
+        var user = Actor(context);
+        var session = context.Features.Get<SupabaseSession>();
+        if (!user.RequiereCambioContrasena)
+            return TypedResults.Problem(statusCode: 409, title: "El cambio inicial ya se completó.");
+        if (session is null || !session.WithPassword)
+            return TypedResults.Forbid();
+        if (string.IsNullOrWhiteSpace(body.ContrasenaActual) || string.IsNullOrWhiteSpace(body.ContrasenaNueva) ||
+            body.ContrasenaActual.Length > 1024 || body.ContrasenaNueva.Length > 1024 ||
+            body.ContrasenaActual == body.ContrasenaNueva)
+            return TypedResults.Problem(statusCode: 400, title: "Introduce una contraseña nueva y distinta.");
+
+        // Serializa intentos para el mismo usuario, incluso en dos instancias de la API.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({user.Id.ToString("D")}, 0))", ct);
+        var pending = db.Usuarios.Where(item => item.Id == user.Id && item.SubjectSso == user.SubjectSso &&
+            item.Activo && item.RequiereCambioContrasena);
+        if (!await pending.AnyAsync(ct))
+            return TypedResults.Problem(statusCode: 409, title: "El usuario requiere una nueva verificación.");
+        try
+        {
+            if (!await auth.ChangePasswordAsync(session.Token, session.UserId, body.ContrasenaActual, body.ContrasenaNueva, ct))
+                return TypedResults.Problem(statusCode: 400, title: "El proveedor rechazó el cambio de contraseña.");
+        }
+        catch (Exception error) when (error is HttpRequestException ||
+            (error is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            return TypedResults.Problem(statusCode: 503, title: "El proveedor de identidad no confirmó el cambio.");
+        }
+
+        var changedAt = DateTime.UtcNow;
+        var updated = await pending.ExecuteUpdateAsync(setters => setters
+            .SetProperty(item => item.RequiereCambioContrasena, false)
+            .SetProperty(item => item.ContrasenaCambiadaEn, changedAt), ct);
+        if (updated != 1)
+            return TypedResults.Problem(statusCode: 409, title: "El usuario requiere una nueva verificación.");
+
+        await tx.CommitAsync(ct);
+        return TypedResults.NoContent();
+    }
 
     private static async Task<Results<Ok<List<CourseView>>, ForbidHttpResult>> StudentCourses(
         HttpContext context, EntornosDbContext db, CancellationToken ct)
@@ -135,7 +200,8 @@ internal static class FrontendEndpoints
         return request is null ? TypedResults.NotFound() : TypedResults.Ok(request);
     }
 
-    internal sealed record IdentityView(Guid UsuarioId, string Nombre, string Rol);
+    internal sealed record ChangePasswordBody(string? ContrasenaActual, string? ContrasenaNueva);
+    internal sealed record IdentityView(Guid UsuarioId, string Nombre, string Rol, bool RequiereCambioContrasena);
     internal sealed record TemplateView(Guid Id, int Revision, int Nivel, string[] Herramientas, string Fase);
     internal sealed record CourseView(Guid OfertaId, string CodigoMateria, string Asignatura, string Periodo,
         string Paralelo, string EstadoOferta, string? FasePlantilla, TemplateView? Plantilla, LabView? Laboratorio);

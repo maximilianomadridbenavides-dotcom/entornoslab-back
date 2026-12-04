@@ -1,6 +1,16 @@
 namespace EntornosLab.Api;
 
-public class Usuario { public Guid Id {get;set;} public string SubjectSso {get;set;}=""; public string Correo {get;set;}=""; public string Nombre {get;set;}=""; public string Rol {get;set;}="Estudiante"; public bool Activo {get;set;}=true; }
+public class Usuario
+{
+    public Guid Id { get; set; }
+    public string SubjectSso { get; set; } = "";
+    public string Correo { get; set; } = "";
+    public string Nombre { get; set; } = "";
+    public string Rol { get; set; } = "Estudiante";
+    public bool Activo { get; set; } = true;
+    public bool RequiereCambioContrasena { get; set; }
+    public DateTime? ContrasenaCambiadaEn { get; set; }
+}
 public class Asignatura { public Guid Id {get;set;} public string Codigo {get;set;}=""; public string Nombre {get;set;}=""; }
 public class Oferta { public Guid Id {get;set;} public Guid AsignaturaId {get;set;} public Guid DocenteId {get;set;} public string Periodo {get;set;}=""; public string Paralelo {get;set;}=""; public int Cupo {get;set;} public string Estado {get;set;}="Borrador"; }
 public class Matricula { public Guid Id {get;set;} public Guid UsuarioId {get;set;} public Guid OfertaId {get;set;} public bool Activa {get;set;}=true; public DateTime CreadaEn {get;set;}=DateTime.UtcNow; }

@@ -31,6 +31,15 @@ Host=<host>;Port=5432;Database=postgres;Username=entornoslab_api.<ref>;Password=
 
 Para autenticar usuarios reales, registra la aplicación en Entra, habilita el alcance delegado `access_as_user` y provisiona la cuenta en EntornosLab. Hasta configurar Entra, verifica salud y el rechazo HTTP `401` en las rutas protegidas. Los tokens locales de desarrollo quedan circunscritos a Development.
 
+### Configurar Supabase Auth para la semana 6
+
+Para el piloto con Google y correo, configura `SupabaseAuth__Url` con el origen HTTPS del proyecto y `SupabaseAuth__PublishableKey` con su clave publicable. Usa esta configuración de identidad sin las variables de Entra. La API consulta el endpoint de usuario de Auth y vincula el identificador validado con `seguridad.usuarios.subject_sso` en el formato `supabase:<uuid>`.
+
+1. En Supabase Auth, habilita correo y contraseña, exige la **contraseña actual** al cambiarla y desactiva el alta pública. Habilita Google con las credenciales OAuth del proyecto de EntornosLab. Mantén desactivados el acceso anónimo y otros proveedores durante la prueba. [Contraseñas](https://supabase.com/docs/guides/auth/password-security) · [Google](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
+2. Crea administrativamente las identidades del piloto en Supabase Auth. Confirma la titularidad de los correos antes de habilitarlos. Para la cuenta temporal, genera una contraseña única y entrégala por un canal privado. Para Google, prueba la vinculación con el correo previamente autorizado. [Alta administrativa](https://supabase.com/docs/reference/javascript/auth-admin-createuser) · [Vinculación](https://supabase.com/docs/guides/auth/auth-identity-linking)
+3. Aplica `Semana06PrimerAcceso` antes de arrancar la nueva API. Vincula cada UUID de Auth con el perfil correspondiente mediante una operación administrativa. Marca `requiere_cambio_contrasena = true` para las cuentas con contraseña temporal y verifica el rol de negocio. El proceso de Render solo puede escribir el estado de primer acceso y la fecha de cambio.
+4. Para verificar la configuración, el intento de cambio con contraseña actual incorrecta debe ser rechazado. Prueba también Google, el bloqueo mientras hay un cambio pendiente y el acceso con una sesión nueva después de completar el cambio. Si Auth confirma el cambio pero falla la persistencia, el acceso queda bloqueado. El usuario puede volver a iniciar sesión con la última contraseña válida y completar un nuevo cambio asistido.
+
 ## 3 Configurar GitHub Actions
 
 En **Settings → Environments** crea el entorno `integracion`. Carga estas dos credenciales como **Environment secrets** y la URL como **Environment variable**. [Entornos de despliegue en GitHub](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)

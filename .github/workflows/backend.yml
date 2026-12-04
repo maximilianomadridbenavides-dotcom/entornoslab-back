@@ -50,6 +50,17 @@ jobs:
           dotnet run --project backend/EntornosLab.Verificacion -c Release --no-build > "$RUNNER_TEMP/pruebas.json"
           jq -e '.casos == 20 and (.resultados | length == 20 and all(.resultado == "correcto"))' "$RUNNER_TEMP/pruebas.json"
           jq -r '.resultados[] | "\(.name) — \(.resultado)"' "$RUNNER_TEMP/pruebas.json"
+      - name: Probar el primer acceso mediante HTTP
+        shell: bash
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGDATABASE: entornoslab_verificacion_ci
+          PGUSER: entornoslab
+          PGPASSWORD: entornoslab_ci
+        run: |
+          dotnet run --project backend/EntornosLab.Api -c Release --no-build -- --seed-demo
+          python3 tests/verificar_primer_acceso.py
       - name: Construir y probar la API en Docker
         shell: bash
         run: |

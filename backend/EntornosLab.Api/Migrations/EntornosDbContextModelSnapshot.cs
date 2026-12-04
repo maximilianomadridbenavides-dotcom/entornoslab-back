@@ -401,6 +401,10 @@ namespace EntornosLab.Api.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("activo");
 
+                    b.Property<DateTime?>("ContrasenaCambiadaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("contrasena_cambiada_en");
+
                     b.Property<string>("Correo")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -412,6 +416,10 @@ namespace EntornosLab.Api.Migrations
                         .HasMaxLength(180)
                         .HasColumnType("character varying(180)")
                         .HasColumnName("nombre");
+
+                    b.Property<bool>("RequiereCambioContrasena")
+                        .HasColumnType("boolean")
+                        .HasColumnName("requiere_cambio_contrasena");
 
                     b.Property<string>("Rol")
                         .IsRequired()

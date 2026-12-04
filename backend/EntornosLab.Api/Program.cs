@@ -1,4 +1,6 @@
 using EntornosLab.Api;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -39,13 +41,38 @@ var useEntra = tenant is not null || audience is not null;
 if (useEntra && (!Guid.TryParse(tenant, out entraTenant) || string.IsNullOrWhiteSpace(audience)))
     throw new InvalidOperationException("Configura Identidad:TenantId e Identidad:Audience.");
 
-var useLocalTokens = builder.Environment.IsDevelopment() && !useEntra;
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
+var supabaseUrl = builder.Configuration["SupabaseAuth:Url"];
+var publishableKey = builder.Configuration["SupabaseAuth:PublishableKey"];
+var useSupabase = supabaseUrl is not null || publishableKey is not null;
+var useLocalTokens = builder.Environment.IsDevelopment() && !useEntra && !useSupabase;
+var auth = builder.Services.AddAuthentication(useSupabase ? SupabaseAuth.Scheme : JwtBearerDefaults.AuthenticationScheme);
+if (useSupabase)
 {
-    options.MapInboundClaims = false;
-    options.IncludeErrorDetails = false;
-    if (useEntra)
+    if (useEntra || !Uri.TryCreate(supabaseUrl, UriKind.Absolute, out var projectUrl) ||
+        !(projectUrl.Scheme == "https" || (builder.Environment.IsDevelopment() && projectUrl.IsLoopback && projectUrl.Scheme == "http")) ||
+        projectUrl.PathAndQuery != "/" || projectUrl.Fragment.Length != 0 || projectUrl.UserInfo.Length != 0 ||
+        string.IsNullOrWhiteSpace(publishableKey) || !publishableKey.StartsWith("sb_publishable_", StringComparison.Ordinal))
+        throw new InvalidOperationException("Configura SupabaseAuth:Url y una clave publicable del proyecto, como proveedor único.");
+
+    var authUrl = new Uri(projectUrl, "/auth/v1/");
+    builder.Services.AddSingleton(new SupabaseIssuer(authUrl.AbsoluteUri.TrimEnd('/')));
+    builder.Services.AddHttpClient<SupabaseAuth>(client =>
     {
+        client.BaseAddress = authUrl;
+        client.Timeout = TimeSpan.FromSeconds(10);
+        client.DefaultRequestHeaders.Add("apikey", publishableKey);
+    }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+    auth.AddScheme<AuthenticationSchemeOptions, SupabaseAuthenticationHandler>(SupabaseAuth.Scheme, _ => { });
+}
+else
+{
+    auth.AddJwtBearer(options =>
+    {
+        options.MapInboundClaims = false;
+        options.IncludeErrorDetails = false;
+        if (!useEntra)
+            return;
+
         options.Authority = $"https://login.microsoftonline.com/{entraTenant:D}/v2.0";
         options.Audience = audience;
         options.TokenValidationParameters.ValidIssuers = [options.Authority];
@@ -53,13 +80,20 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         options.TokenValidationParameters.IssuerValidator = (issuer, _, _) =>
             StringComparer.Ordinal.Equals(issuer, options.Authority) ? issuer :
             throw new Microsoft.IdentityModel.Tokens.SecurityTokenInvalidIssuerException();
-    }
-});
+    });
+}
 builder.Services.AddAuthorization();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("primer-acceso", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirst("sub")?.Value ?? context.Connection.RemoteIpAddress?.ToString() ?? "anonimo",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1) }));
+});
 var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ??
     (builder.Environment.IsDevelopment() ? ["http://localhost:5173", "http://127.0.0.1:5173"] : []);
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
-    policy.WithOrigins(origins).WithMethods("GET").WithHeaders("Authorization", "Accept", "Content-Type")));
+    policy.WithOrigins(origins).WithMethods("GET", "POST").WithHeaders("Authorization", "Accept", "Content-Type")));
 var app=builder.Build();
 if(args.Contains("--migrate")) { using var scope=app.Services.CreateScope(); await scope.ServiceProvider.GetRequiredService<EntornosDbContext>().Database.MigrateAsync(); return; }
 if(args.Contains("--seed-demo")) { using var scope=app.Services.CreateScope(); await DemoSeed.Run(scope.ServiceProvider.GetRequiredService<EntornosDbContext>()); return; }
@@ -67,7 +101,8 @@ app.UseExceptionHandler();
 app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
-app.MapFrontendEndpoints(useLocalTokens, useEntra ? entraTenant : null);
+app.UseRateLimiter();
+app.MapFrontendEndpoints(useLocalTokens, useEntra ? entraTenant : null, useSupabase);
 var revision = builder.Configuration["RENDER_GIT_COMMIT"];
 app.MapGet("/salud/viva", (HttpContext context) =>
 {

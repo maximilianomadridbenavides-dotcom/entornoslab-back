@@ -38,4 +38,27 @@ BEGIN
   END LOOP;
 END $$;
 
+-- El rol puede terminar el primer acceso únicamente en las dos columnas de estado.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'seguridad' AND table_name = 'usuarios'
+      AND column_name = 'requiere_cambio_contrasena'
+  ) THEN
+    GRANT UPDATE (requiere_cambio_contrasena, contrasena_cambiada_en)
+      ON seguridad.usuarios TO entornoslab_api;
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_policies
+      WHERE schemaname = 'seguridad' AND tablename = 'usuarios'
+        AND policyname = 'entornoslab_api_cambio_inicial'
+    ) THEN
+      CREATE POLICY entornoslab_api_cambio_inicial ON seguridad.usuarios
+        FOR UPDATE TO entornoslab_api
+        USING (activo AND requiere_cambio_contrasena)
+        WITH CHECK (activo AND NOT requiere_cambio_contrasena AND contrasena_cambiada_en IS NOT NULL);
+    END IF;
+  END IF;
+END $$;
+
 COMMIT;
