@@ -1,0 +1,16 @@
+*
+!global.json
+!NuGet.Config
+!backend/
+!backend/EntornosLab.Api/
+!backend/EntornosLab.Api/**
+!deploy/
+!deploy/supabase-root.crt
+**/bin/
+**/obj/
+**/.env*
+**/*.Local.json
+**/*.pfx
+**/*.pem
+**/*.key
+**/*.p12

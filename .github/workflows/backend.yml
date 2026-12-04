@@ -1,0 +1,125 @@
+name: Backend EntornosLab
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Aplicar migraciones pendientes y desplegar en Render
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: entornoslab_verificacion_ci
+          POSTGRES_USER: entornoslab
+          POSTGRES_PASSWORD: entornoslab_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U entornoslab -d entornoslab_verificacion_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      ConnectionStrings__EntornosLab: Host=127.0.0.1;Port=5432;Database=entornoslab_verificacion_ci;Username=entornoslab;Password=entornoslab_ci
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: global.json
+      - name: Restaurar y ejecutar los 20 casos de PostgreSQL
+        shell: bash
+        run: |
+          dotnet restore backend/EntornosLab.Verificacion --locked-mode
+          dotnet build backend/EntornosLab.Verificacion -c Release --no-restore
+          dotnet run --project backend/EntornosLab.Verificacion -c Release --no-build > "$RUNNER_TEMP/pruebas.json"
+          jq -e '.casos == 20 and (.resultados | length == 20 and all(.resultado == "correcto"))' "$RUNNER_TEMP/pruebas.json"
+          jq -r '.resultados[] | "\(.name) — \(.resultado)"' "$RUNNER_TEMP/pruebas.json"
+      - name: Construir y probar la API en Docker
+        shell: bash
+        run: |
+          docker build -t entornoslab-ci .
+          docker run -d --name entornoslab-ci --network host \
+            -e ConnectionStrings__EntornosLab -e "RENDER_GIT_COMMIT=$GITHUB_SHA" entornoslab-ci
+          trap 'docker logs --tail 30 entornoslab-ci; docker rm -f entornoslab-ci >/dev/null' EXIT
+          curl -fsS --retry 15 --retry-delay 2 --retry-connrefused --max-time 5 http://127.0.0.1:10000/salud/lista |
+            jq -e '.estado == "listo"'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:10000/api/v1/me)" = 401
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:10000/api/v1/desarrollo/resumen)" = 404
+
+  desplegar:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.deploy
+    needs: verificar
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: integracion
+    concurrency:
+      group: entornoslab-integracion
+      cancel-in-progress: false
+    env:
+      RENDER_PUBLIC_URL: ${{ vars.RENDER_PUBLIC_URL }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Comprobar la configuración de integración
+        shell: bash
+        env:
+          SUPABASE_MIGRATION_CONNECTION: ${{ secrets.SUPABASE_MIGRATION_CONNECTION }}
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          test -n "$SUPABASE_MIGRATION_CONNECTION" || { echo 'Falta SUPABASE_MIGRATION_CONNECTION'; exit 1; }
+          [[ "$RENDER_DEPLOY_HOOK" =~ ^https://api\.render\.com/deploy/srv-[a-z0-9]+\?key=[A-Za-z0-9_-]+$ ]] ||
+            { echo 'Falta un RENDER_DEPLOY_HOOK válido'; exit 1; }
+          [[ "$RENDER_PUBLIC_URL" =~ ^https://[a-z0-9-]+\.onrender\.com$ ]] ||
+            { echo 'Falta RENDER_PUBLIC_URL (HTTPS, sin barra final)'; exit 1; }
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: global.json
+      - name: Aplicar migraciones de EF Core en Supabase
+        shell: bash
+        env:
+          SUPABASE_MIGRATION_CONNECTION: ${{ secrets.SUPABASE_MIGRATION_CONNECTION }}
+        run: |
+          export ConnectionStrings__EntornosLab="${SUPABASE_MIGRATION_CONNECTION%;};SSL Mode=VerifyFull;Root Certificate=$GITHUB_WORKSPACE/deploy/supabase-root.crt;Include Error Detail=false"
+          dotnet restore backend/EntornosLab.Api --locked-mode
+          dotnet run --project backend/EntornosLab.Api -c Release --no-restore -- --migrate
+      - name: Desplegar la revisión en Render
+        shell: bash
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          code=$(curl --silent --show-error --max-time 20 --request POST --output /dev/null \
+            --write-out '%{http_code}' "${RENDER_DEPLOY_HOOK}&ref=${GITHUB_SHA}")
+          [[ "$code" == 200 || "$code" == 202 ]] || { echo "Render devolvió HTTP $code"; exit 1; }
+      - name: Verificar revisión publicada y acceso a PostgreSQL
+        shell: bash
+        run: |
+          headers="$RUNNER_TEMP/entornoslab.headers"
+          for attempt in $(seq 1 72); do
+            if curl -fsS --max-time 8 -D "$headers" -o /dev/null "$RENDER_PUBLIC_URL/salud/viva" &&
+               grep -iq "^X-EntornosLab-Revision: $GITHUB_SHA" "$headers" &&
+               curl -fsS --max-time 8 "$RENDER_PUBLIC_URL/salud/lista" | jq -e '.estado == "listo"' &&
+               [ "$(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' "$RENDER_PUBLIC_URL/api/v1/me")" = 401 ]; then
+              echo "Revisión $GITHUB_SHA verificada en $RENDER_PUBLIC_URL"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "La revisión no se pudo verificar. Consulta el historial del servicio en Render."
+          exit 1

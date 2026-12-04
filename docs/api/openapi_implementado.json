@@ -1,0 +1,517 @@
+{
+  "openapi": "3.2.0",
+  "info": {
+    "title": "EntornosLab.Api | v1",
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:5087"
+    }
+  ],
+  "paths": {
+    "/api/v1/me": {
+      "get": {
+        "tags": [
+          "EntornosLab.Api"
+        ],
+        "operationId": "miIdentidad",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mis-cursos": {
+      "get": {
+        "tags": [
+          "FrontendEndpoints"
+        ],
+        "operationId": "misCursos",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CourseView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/ofertas": {
+      "get": {
+        "tags": [
+          "FrontendEndpoints"
+        ],
+        "operationId": "ofertasListar",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OfferView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/laboratorios/{laboratorioId}": {
+      "get": {
+        "tags": [
+          "FrontendEndpoints"
+        ],
+        "operationId": "laboratorioConsultar",
+        "parameters": [
+          {
+            "name": "laboratorioId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/solicitudes/{solicitudId}": {
+      "get": {
+        "tags": [
+          "FrontendEndpoints"
+        ],
+        "operationId": "solicitudConsultar",
+        "parameters": [
+          {
+            "name": "solicitudId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/salud/viva": {
+      "get": {
+        "tags": [
+          "EntornosLab.Api"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/salud/lista": {
+      "get": {
+        "tags": [
+          "EntornosLab.Api"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/desarrollo/resumen": {
+      "get": {
+        "tags": [
+          "EntornosLab.Api"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CourseView": {
+        "required": [
+          "ofertaId",
+          "codigoMateria",
+          "asignatura",
+          "periodo",
+          "paralelo",
+          "estadoOferta",
+          "fasePlantilla",
+          "plantilla",
+          "laboratorio"
+        ],
+        "type": "object",
+        "properties": {
+          "ofertaId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "codigoMateria": {
+            "type": "string"
+          },
+          "asignatura": {
+            "type": "string"
+          },
+          "periodo": {
+            "type": "string"
+          },
+          "paralelo": {
+            "type": "string"
+          },
+          "estadoOferta": {
+            "type": "string"
+          },
+          "fasePlantilla": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plantilla": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TemplateView"
+              }
+            ]
+          },
+          "laboratorio": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LabView"
+              }
+            ]
+          }
+        }
+      },
+      "IdentityView": {
+        "required": [
+          "usuarioId",
+          "nombre",
+          "rol"
+        ],
+        "type": "object",
+        "properties": {
+          "usuarioId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nombre": {
+            "type": "string"
+          },
+          "rol": {
+            "type": "string"
+          }
+        }
+      },
+      "LabView": {
+        "required": [
+          "id",
+          "ofertaId",
+          "fase",
+          "observadoEn",
+          "ultimaActividad"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ofertaId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fase": {
+            "type": "string"
+          },
+          "observadoEn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "ultimaActividad": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "OfferView": {
+        "required": [
+          "id",
+          "asignaturaId",
+          "docenteId",
+          "codigoMateria",
+          "asignatura",
+          "periodo",
+          "paralelo",
+          "cupo",
+          "estado",
+          "matriculasActivas",
+          "reservasVigentes",
+          "plantilla"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "asignaturaId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "docenteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "codigoMateria": {
+            "type": "string"
+          },
+          "asignatura": {
+            "type": "string"
+          },
+          "periodo": {
+            "type": "string"
+          },
+          "paralelo": {
+            "type": "string"
+          },
+          "cupo": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "estado": {
+            "type": "string"
+          },
+          "matriculasActivas": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "reservasVigentes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "plantilla": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TemplateView"
+              }
+            ]
+          }
+        }
+      },
+      "RequestView": {
+        "required": [
+          "id",
+          "tipo",
+          "estado"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tipo": {
+            "type": "string"
+          },
+          "estado": {
+            "type": "string"
+          }
+        }
+      },
+      "TemplateView": {
+        "required": [
+          "id",
+          "revision",
+          "nivel",
+          "herramientas",
+          "fase"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "nivel": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "herramientas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fase": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "Bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "EntornosLab.Api"
+    },
+    {
+      "name": "FrontendEndpoints"
+    }
+  ]
+}
